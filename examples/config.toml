@@ -1,0 +1,39 @@
+# Ideas for ~/.config/desktop-bridge/config.toml. Take what you want.
+
+[desktop]
+picker = "rofi -dmenu -i -p Firefox"
+
+[on]
+# Quiet during a call, with mako. For dunst, "dunstctl set-paused true" and "dunstctl set-paused false".
+# The second part keeps the screen on in GNOME, KDE and hypridle; swayidle does not look at it.
+call_start = 'makoctl mode -a do-not-disturb; exec systemd-inhibit --what=idle --who=Firefox --why=call sleep infinity'
+call_end = 'makoctl mode -r do-not-disturb; pkill -f "why=call sleep infinity"'
+download_end = '[ "$state" = complete ] && notify-send "Downloaded" "$(basename "$file")"'
+
+[theme]
+# matugen, pywal and others can write a file like {"frame": "#1c1b22", "toolbar": "#2b2a33", …}
+file = "~/.cache/matugen/firefox.json"
+
+# These replace the entries that come with the extension: copy from host/defaults.toml those you want to keep.
+[[menu]]
+title = "&Watch in mpv"
+where = ["page", "link", "tab"]
+sites = ["*://*.youtube.com/*", "*://*.twitch.tv/*"]
+run = 'exec mpv -- "$url"'
+show = "nothing"
+
+[[menu]]
+title = "&Read later"
+where = ["page", "link", "tab"]
+run = 'printf "%s\t%s\n" "$url" "$title" >> "$HOME/read-later.tsv" && echo "Kept for later"'
+
+[[menu]]
+title = "&Translate"
+where = ["selection"]
+run = 'trans -brief :pt -- "$text"'
+
+[[menu]]
+title = "&Download with yt-dlp"
+where = ["page", "link"]
+run = 'cd "$HOME/Videos" && yt-dlp -q -- "$url" && notify-send "Video" "Done"'
+show = "nothing"

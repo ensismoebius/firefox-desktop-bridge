@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="options.css">
+<form id="options">
+  <label><input type="checkbox" name="solo"><b data-t="optSolo"></b><small data-t="optSoloHint"></small></label>
+  <label><input type="checkbox" name="groupList"><b data-t="optList"></b><small data-t="optListHint"></small></label>
+  <label class="under"><span data-t="optAfter"></span> <input type="number" name="groupListAfter" min="0" max="10" step="0.1"> <span data-t="optSeconds"></span></label>
+  <p id="noscript" class="under" data-t="optListScript" hidden></p>
+  <label><input type="checkbox" name="calls"><b data-t="optCalls"></b><small data-t="optCallsHint"></small></label>
+  <label><input type="checkbox" name="downloads"><b data-t="optDownloads"></b><small data-t="optDownloadsHint"></small></label>
+  <label><input type="checkbox" name="menu"><b data-t="optMenu"></b><small data-t="optMenuHint"></small></label>
+</form>
+<section>
+  <h2 data-t="desktop"></h2>
+  <p id="away" data-t="away" hidden></p>
+  <div id="here" hidden>
+    <dl>
+      <dt data-t="windows"></dt><dd id="windows"></dd>
+      <dt data-t="copies"></dt><dd id="copies"></dd>
+      <dt data-t="file"></dt><dd id="file"></dd>
+    </dl>
+    <div id="wrong" hidden><h3 data-t="problems"></h3><ul id="problems"></ul></div>
+    <button type="button" id="open" data-t="open"></button>
+  </div>
+</section>
+<script src="options.js"></script>

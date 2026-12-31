@@ -1,0 +1,370 @@
+#!/usr/bin/python3
+"""Firefox from the command line, through the Desktop Bridge extension (stdlib only).
+
+  fxctl pick                       choose a tab or a group from a list, and go to it
+  fxctl go call|download           to the tab of the call; to the newest download, in its folder
+  fxctl watch [event ...]          groups, sharing, downloads, sent: a line of JSON for each change
+  fxctl waybar call|downloads|group   the same for a "custom" module of Waybar
+  fxctl restore <copy.json> [group title]   groups from a daily copy, asleep until used
+  fxctl config                     your settings, in the editor
+  fxctl status                     what is connected, and what is wrong in the settings
+
+  fxctl [--json] [--all] <command> [key=value ...]   any command, for example:
+      tabs.list, tabs.activate tabId=7, tabs.open url=https://example.org,
+      groups.list, groups.show groupId=3, groups.solo on=true
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+
+def _socket_dir() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(runtime) / "firefox-bridge"
+
+
+def _discover_sockets(sock_dir: Path) -> list[Path]:
+    if not sock_dir.is_dir():
+        return []
+    socks = [p for p in sock_dir.iterdir() if p.suffix == ".sock"]
+    socks.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return socks
+
+
+def _parse_value(raw: str) -> Any:
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    if raw.startswith("[") or raw.startswith("{"):
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            pass
+    try:
+        return int(raw)
+    except ValueError:
+        return raw
+
+
+def _call_socket(sock_path: Path, cmd: str, args: dict[str, Any], timeout: float = 125.0) -> dict[str, Any]:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(str(sock_path))
+        req = json.dumps({"id": 1, "cmd": cmd, "args": args}, separators=(",", ":")) + "\n"
+        s.sendall(req.encode("utf-8"))
+        buf = bytearray()
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                raise ConnectionError("bridge closed connection")
+            buf.extend(chunk)
+            while True:
+                nl = buf.find(b"\n")
+                if nl < 0:
+                    break
+                line = bytes(buf[:nl])
+                del buf[: nl + 1]
+                if not line.strip():
+                    continue
+                msg = json.loads(line.decode("utf-8"))
+                if isinstance(msg, dict) and msg.get("type") == "reply" and msg.get("id") == 1:
+                    return msg
+    finally:
+        s.close()
+
+
+def _restore(path: str, only: str | None) -> int:
+    socks = _discover_sockets(_socket_dir())
+    if not socks:
+        print("no running Firefox bridge socket found", file=sys.stderr)
+        return 1
+    groups = [g for g in json.loads(Path(path).read_text(encoding="utf-8"))["groups"] if only in (None, g["title"])]
+    if not groups:
+        print("no such group in the copy", file=sys.stderr)
+        return 1
+    failed = 0
+    for g in groups:
+        rep = _call_socket(socks[0], "groups.load", g)
+        res = rep.get("result") or {}
+        failed += not rep.get("ok") or bool(res.get("refused"))
+        print(f"{g['title']}: " + (f"{res['opened']} of {len(g['tabs'])}" if rep.get("ok") else str(rep.get("error"))))
+        for url in res.get("refused", []):
+            print(f"  not reopened: {url}")
+    return 1 if failed else 0
+
+
+def _ask(cmd: str, **args: Any) -> Any:
+    """One command to the Firefox that started last. Says what went wrong, and ends."""
+    socks = _discover_sockets(_socket_dir())
+    if not socks:
+        raise SystemExit("Firefox is closed, or the extension is not in it")
+    try:
+        rep = _call_socket(socks[0], cmd, args)
+    except (OSError, ConnectionError) as e:
+        raise SystemExit(f"no answer: {e}") from e
+    if not rep.get("ok"):
+        raise SystemExit(str(rep.get("error")))
+    return rep.get("result")
+
+
+# ── choosing from a list ─────────────────────────────────────────────────────
+# Each prints the line chosen. A number at the start tells apart lines with the same text.
+PICKERS = ("fuzzel --dmenu", "rofi -dmenu -i -p Firefox", "wofi --dmenu -i -p Firefox", "tofi", "bemenu -i", "dmenu -i -l 20")
+
+
+def _pick() -> int:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from settings import Settings
+
+    wanted = Settings().picker
+    if wanted == "auto":
+        wanted = next((p for p in PICKERS if shutil.which(p.split()[0])), "")
+        if not wanted:
+            raise SystemExit("no list program: install one of " + ", ".join(p.split()[0] for p in PICKERS))
+    groups = _ask("groups.list")
+    names = {g["id"]: g["title"] for g in groups}
+    rows = [("groups.show", {"groupId": g["id"]}, f"▸ {g['title']} ({g['tabs']})") for g in groups]
+    rows += [("tabs.activate", {"tabId": t["id"]},
+              " · ".join(x for x in (t["title"], names.get(t["group"]), t["url"].split("/")[2] if "//" in t["url"] else "") if x))
+             for t in _ask("tabs.list")]
+    lines = "\n".join(f"{n}  {' '.join(text.split())}" for n, (_, _, text) in enumerate(rows, 1))
+    chosen = subprocess.run(wanted if any(c in wanted for c in "|;&$<>") else shlex.split(wanted),
+                            shell=any(c in wanted for c in "|;&$<>"), input=lines, text=True, stdout=subprocess.PIPE, check=False).stdout
+    number = chosen.split(maxsplit=1)[0] if chosen.split() else ""
+    if not number.isdigit() or not 0 < int(number) <= len(rows):
+        return 1
+    cmd, args, _ = rows[int(number) - 1]
+    _ask(cmd, **args)
+    return 0
+
+
+# ── following what happens ───────────────────────────────────────────────────
+def _events() -> Iterator[tuple[str, Any]]:
+    """(name, data) for each event, and ("closed", None) when there is no Firefox. Never ends."""
+    told = False
+    while True:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.connect(str(_socket_dir() / "current"))
+            told = False
+            for line in s.makefile(encoding="utf-8"):
+                msg = json.loads(line)
+                if msg.get("type") == "event":
+                    yield msg["name"], msg.get("data")
+        except (OSError, ValueError):
+            pass
+        finally:
+            s.close()
+        if not told:
+            told = True
+            yield "closed", None
+        time.sleep(3)
+
+
+def _last(names: tuple[str, ...]) -> list[Any]:
+    """The last data of an event that the bridge repeats to whoever connects."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(0.5)
+    found: list[Any] = []
+    try:
+        s.connect(str(_socket_dir() / "current"))
+        for line in s.makefile(encoding="utf-8"):
+            msg = json.loads(line)
+            if msg.get("name") in names:
+                found = msg.get("data") or []
+                break
+    except (OSError, ValueError):
+        pass
+    finally:
+        s.close()
+    return found
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _call(tabs: list[dict[str, Any]]) -> dict[str, Any]:
+    if not tabs:
+        return {}
+    kinds = [k for k in ("screen", "camera", "microphone") if any(t.get(k) for t in tabs)]
+    return {"text": {"screen": "󱒃", "camera": "󰕧", "microphone": "󰍬"}[kinds[0]] if kinds else "", "class": ["call", *kinds],
+            "tooltip": "\n".join(t["title"] for t in tabs)}
+
+
+def _downloads(items: list[dict[str, Any]]) -> dict[str, Any]:
+    going = [d for d in items if d["state"] == "in_progress"]
+    if not going:
+        return {}
+    known = [d for d in going if d["total"] > 0]
+    done = 100 * sum(d["received"] for d in known) // sum(d["total"] for d in known) if known else 0
+    return {"text": f"󰇚 {done}%" if known else "󰇚", "percentage": done, "class": "downloading",
+            "tooltip": "\n".join(Path(d["path"]).name for d in going)}
+
+
+def _group(groups: list[dict[str, Any]]) -> dict[str, Any]:
+    here = next((g for g in groups if g["active"]), None)
+    return {"text": here["title"], "class": here["color"], "tooltip": f"{here['title']}: {here['tabs']}"} if here else {}
+
+
+WAYBAR = {"call": ("sharing", _call), "downloads": ("downloads", _downloads), "group": ("groups", _group)}
+
+
+def _waybar(what: str) -> int:
+    event, shape = WAYBAR[what]
+    before = None
+    for name, data in _events():
+        if name not in (event, "closed"):
+            continue
+        out = shape(data or [])
+        out = {"text": "", **{k: _escape(v) if isinstance(v, str) else v for k, v in out.items()}}
+        if out != before:
+            print(json.dumps(out, ensure_ascii=False), flush=True)
+            before = out
+    return 0
+
+
+def _watch(only: list[str]) -> int:
+    for name, data in _events():
+        if not only or name in only:
+            print(json.dumps({"event": name, "data": data}, ensure_ascii=False), flush=True)
+    return 0
+
+
+def _go(where: str) -> int:
+    if where == "call":
+        tabs = _last(("sharing",))
+        if not tabs:
+            raise SystemExit("no call now")
+        _ask("tabs.activate", tabId=tabs[0]["tabId"])
+    else:
+        items = _last(("downloads",))
+        if not items:
+            raise SystemExit("no downloads since Firefox was opened")
+        _ask("downloads.reveal", path=max(items, key=lambda d: d["id"])["path"])
+    return 0
+
+
+def _config() -> int:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from settings import create, user_file
+
+    path = user_file()
+    create(path)
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if editor and sys.stdin.isatty():
+        return subprocess.call([*shlex.split(editor), str(path)])
+    print(path)
+    return subprocess.call(["xdg-open", str(path)])
+
+
+def _status() -> int:
+    s = _ask("bridge.status")
+    print(f"extension  {s['extension']}\nwindows    {s['windows']}\nsettings   {s['settings']}\ncopies     {s['copies'] or 'off'}\nmenu       {', '.join(s['menu'])}")
+    for p in s["problems"]:
+        print(f"wrong      {p}")
+    return 1 if s["problems"] else 0
+
+
+OWN = {
+    "pick": (_pick, ()), "config": (_config, ()), "status": (_status, ()),
+    "go": (_go, ("call", "download")), "waybar": (_waybar, tuple(WAYBAR)),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
+    as_json = False
+    send_all = False
+    rest: list[str] = []
+    for item in raw_args:
+        if item == "--json":
+            as_json = True
+        elif item == "--all":
+            send_all = True
+        else:
+            rest.append(item)
+
+    if not rest or rest[0] in ("-h", "--help", "help"):
+        print((__doc__ or "").strip(), file=sys.stdout if rest else sys.stderr)
+        return 0 if rest else 2
+
+    cmd = rest[0]
+    if cmd in OWN:
+        run, choices = OWN[cmd]
+        if choices and (len(rest) != 2 or rest[1] not in choices):
+            print(f"usage: fxctl {cmd} {'|'.join(choices)}", file=sys.stderr)
+            return 2
+        return run(rest[1]) if choices else run()
+    if cmd == "watch":
+        return _watch(rest[1:])
+    if cmd == "restore" and len(rest) in (2, 3):
+        return _restore(rest[1], rest[2] if len(rest) == 3 else None)
+    cmd_args: dict[str, Any] = {}
+    for pair in rest[1:]:
+        if "=" not in pair:
+            print(f"invalid argument (expected key=value): {pair}", file=sys.stderr)
+            return 2
+        k, v = pair.split("=", 1)
+        cmd_args[k] = _parse_value(v)
+
+    socks = _discover_sockets(_socket_dir())
+    if not socks:
+        print("no running Firefox bridge socket found", file=sys.stderr)
+        return 1
+
+    replies: list[tuple[Path, dict[str, Any]]] = []
+    for sp in socks:
+        try:
+            rep = _call_socket(sp, cmd, cmd_args)
+            replies.append((sp, rep))
+            if not send_all:
+                break
+        except (ConnectionRefusedError, FileNotFoundError, OSError):
+            continue
+
+    if not replies:
+        print("no responsive Firefox bridge found", file=sys.stderr)
+        return 1
+
+    if send_all:
+        if as_json:
+            print(json.dumps([{"socket": str(p), "reply": r} for p, r in replies], ensure_ascii=False))
+        else:
+            for p, r in replies:
+                out = r.get("result") if r.get("ok") else r.get("error")
+                print(f"[{p.name}] {out}")
+        return 0 if all(r.get("ok") for _, r in replies) else 1
+
+    rep = replies[0][1]
+    if as_json:
+        print(json.dumps(rep, ensure_ascii=False))
+    elif rep.get("ok"):
+        res = rep.get("result")
+        if res is not None:
+            print(json.dumps(res, ensure_ascii=False) if isinstance(res, (dict, list)) else res)
+    else:
+        print(rep.get("error", "error"), file=sys.stderr)
+    return 0 if rep.get("ok") else 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None

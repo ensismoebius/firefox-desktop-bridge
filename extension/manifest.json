@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "description": "__MSG_description__",
+  "version": "0.3.0",
+  "default_locale": "en",
+  "permissions": ["nativeMessaging", "tabs", "tabGroups", "tabHide", "sessions", "storage", "theme", "downloads", "menus"],
+  "background": {
+    "scripts": ["groups.js", "desk.js", "background.js"]
+  },
+  "icons": { "16": "icon.svg", "48": "icon.svg", "96": "icon.svg" },
+  "options_ui": { "page": "options.html" },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "desktop-bridge@dotfiles",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+// Waybar: put "custom/call", "custom/downloads" and "custom/group" where you want them, and this in the config.
+// They are empty, and so take no room, while there is nothing to show. The icons are of a Nerd Font.
+{
+  "modules-left": ["custom/group"],
+  "modules-right": ["custom/call", "custom/downloads"],
+
+  "custom/call": {
+    "exec": "fxctl waybar call",
+    "return-type": "json",
+    "on-click": "fxctl go call"
+  },
+  "custom/downloads": {
+    "exec": "fxctl waybar downloads",
+    "return-type": "json",
+    "on-click": "fxctl go download"
+  },
+  // Its class is the colour of the group: #custom-group.blue { … } in style.css
+  "custom/group": {
+    "exec": "fxctl waybar group",
+    "return-type": "json",
+    "on-click": "fxctl pick"
+  }
+}

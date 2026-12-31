@@ -1,0 +1,84 @@
+/* Desktop Bridge: the names of Firefox's tab groups in a box above the vertical tabs.
+   To give it your colours, set these on :root in
+   userChrome.css: --cp-box (behind the names), --cp-chip (a name), --cp-ink (its letters). */
+/* The box of the tab groups. */
+#tabbrowser-arrowscrollbox[orient="vertical"]:has(> tab-group) {
+  --rows: 1; --row-height: 30px;
+  --cp-strip: row wrap; --cp-strip-scroll: auto;
+  --cp-strip-box: calc(var(--rows) * var(--row-height) + 6px);
+  > tab-group:nth-child(n + 3 of tab-group) { --row: 1; }
+  > tab-group:nth-child(n + 5 of tab-group) { --row: 2; }
+  > tab-group:nth-child(n + 7 of tab-group) { --row: 3; }
+  > tab-group:nth-child(n + 9 of tab-group) { --row: 4; }
+  > tab-group:nth-child(n + 11 of tab-group) { --row: 5; }
+  > tab-group:nth-child(n + 13 of tab-group) { --row: 6; }
+  > tab-group:nth-child(n + 15 of tab-group) { --row: 7; }
+  > tab-group:nth-child(n + 17 of tab-group) { --row: 8; }
+  > tab-group:nth-child(n + 19 of tab-group) { --row: 9; }
+  > tab-group:nth-child(n + 21 of tab-group) { --row: 10; }
+  > tab-group:nth-child(n + 23 of tab-group) { --row: 11; }
+  > tab-group:nth-child(n + 25 of tab-group) { --row: 12; }
+  > tab-group:nth-child(n + 27 of tab-group) { --row: 13; }
+  > tab-group:nth-child(n + 29 of tab-group) { --row: 14; }
+  > tab-group:nth-child(n + 31 of tab-group) { --row: 15; }
+  > tab-group:nth-child(n + 33 of tab-group) { --row: 16; }
+  > tab-group:nth-child(n + 35 of tab-group) { --row: 17; }
+  > tab-group:nth-child(n + 37 of tab-group) { --row: 18; }
+  > tab-group:nth-child(n + 39 of tab-group) { --row: 19; }
+  &:has(> tab-group:nth-child(3 of tab-group)) { --rows: 2; }
+  &:has(> tab-group:nth-child(5 of tab-group)) { --rows: 3; }
+  &:has(> tab-group:nth-child(7 of tab-group)) { --rows: 4; }
+  &:has(> tab-group:nth-child(9 of tab-group)) { --rows: 5; }
+  &:has(> tab-group:nth-child(11 of tab-group)) { --rows: 6; }
+  &:has(> tab-group:nth-child(13 of tab-group)) { --rows: 7; }
+  &:has(> tab-group:nth-child(15 of tab-group)) { --rows: 8; }
+  &:has(> tab-group:nth-child(17 of tab-group)) { --rows: 9; }
+  &:has(> tab-group:nth-child(19 of tab-group)) { --rows: 10; }
+  &:has(> tab-group:nth-child(21 of tab-group)) { --rows: 11; }
+  &:has(> tab-group:nth-child(23 of tab-group)) { --rows: 12; }
+  &:has(> tab-group:nth-child(25 of tab-group)) { --rows: 13; }
+  &:has(> tab-group:nth-child(27 of tab-group)) { --rows: 14; }
+  &:has(> tab-group:nth-child(29 of tab-group)) { --rows: 15; }
+  &:has(> tab-group:nth-child(31 of tab-group)) { --rows: 16; }
+  &:has(> tab-group:nth-child(33 of tab-group)) { --rows: 17; }
+  &:has(> tab-group:nth-child(35 of tab-group)) { --rows: 18; }
+  &:has(> tab-group:nth-child(37 of tab-group)) { --rows: 19; }
+  &:has(> tab-group:nth-child(39 of tab-group)) { --rows: 20; }
+  > *, > tab-group > * { flex: 1 0 60% !important; }
+  > tab-group:nth-child(-n + 40 of tab-group) > .tab-group-label-container:not([dragtarget]) {
+    order: -1 !important; position: sticky !important; z-index: 2 !important;
+    top: calc(var(--row, 0) * var(--row-height)) !important;
+    flex: 0 0 50% !important; min-width: 0 !important; box-sizing: border-box !important; height: var(--row-height) !important;
+    margin: 0 !important; padding: 2px !important;
+    background: var(--cp-box, color-mix(in srgb, CanvasText 8%, Canvas)) !important;
+    &::after { display: none !important; }
+  }
+  > tab-group:nth-child(odd of tab-group):nth-last-child(1 of tab-group) > .tab-group-label-container {
+    flex-basis: 100% !important; padding-inline-end: calc(50% + 2px) !important;
+  }
+  .tab-group-label-hover-highlight { margin: 0 !important; padding: 0 !important; height: 100% !important; background: none !important; box-shadow: none !important; }
+  .tab-group-label {
+    --hue: var(--tab-group-background-color, var(--tab-group-color));
+    width: 100% !important; max-width: none !important; min-width: 0 !important; height: 100% !important;
+    line-height: calc(var(--row-height) - 4px) !important; text-align: start !important; outline-offset: -2px !important;
+  }
+  #tabbrowser-tabs:not([expanded]) & .tab-group-label { padding: 0 0 0 2px !important; text-align: center !important; text-overflow: clip !important; }
+  /* Firefox looks for the place to drop a tab by height alone, in the order of the strip: never here,
+     unless the bridge's autoconfig/ is installed. It sets "cp-drop", and "cp-over" on the name pointed at. */
+  #tabbrowser-tabs[cp-drop] & > tab-group > .tab-group-label-container { transform: none !important; }
+  .tab-group-label[cp-over] { outline: 2px solid var(--cp-ink, CanvasText) !important; }
+  #tabbrowser-tabs[cp-pointing] & .tabbrowser-tab[dragtarget] { opacity: .3 !important; }
+  #tabbrowser-tabs[movingtab]:not([cp-drop], :has(tab-group[movingtabgroup])) & .tab-group-label { opacity: .35 !important; }
+  /* Folded: dark with a stripe of its colour. Open: the colour itself. */
+  > tab-group[collapsed] .tab-group-label:not([dragover-groupTarget]) {
+    color: var(--cp-ink, CanvasText) !important; &:not([cp-over]) { outline: none !important; }
+    background: linear-gradient(90deg, var(--hue) 3px, transparent 0), color-mix(in srgb, var(--hue) 22%, var(--cp-chip, Canvas)) !important;
+    &:hover { background: linear-gradient(90deg, var(--hue) 3px, transparent 0), color-mix(in srgb, var(--hue) 45%, var(--cp-chip, Canvas)) !important; }
+  }
+}
+/* The box begins where Firefox offers to pin a tab, and the offer would push it away. */
+#tabbrowser-tabs[cp-pointing] > #pinned-drop-indicator { display: none !important; }
+[part~="items-wrapper"] { flex-flow: var(--cp-strip, inherit) !important; align-content: start !important; }
+[part~="scrollbox"] { scroll-padding-block-start: var(--cp-strip-box, auto) !important; }
+/* At once: a slow scroll to the tab in use would miss it, as the other groups fold meanwhile. */
+[part~="scrollbox"][smoothscroll="true"] { scroll-behavior: var(--cp-strip-scroll, smooth) !important; }
